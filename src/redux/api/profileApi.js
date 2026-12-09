@@ -46,6 +46,14 @@ export const profileApi = baseApi.injectEndpoints({
       }),
       invalidatesTags: ["Users"],
     }),
+    updateUserRole: builder.mutation({
+      query: ({ id, role }) => ({
+        url: `/admin/users/${id}/role`,
+        method: "PATCH",
+        body: { role },
+      }),
+      invalidatesTags: ["Users"],
+    }),
     // {{baseUrl}}/content
     getAboutUs: builder.query({
       query: () => `/website-content/about-us`,
@@ -97,6 +105,7 @@ export const {
   useChangePasswordMutation,
   useGetAllUsersQuery,
   useUpdateUserStatusMutation,
+  useUpdateUserRoleMutation,
   useUpdateAboutUsMutation,
   useGetAboutUsQuery,
   useGetPrivacyQuery,

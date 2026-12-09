@@ -355,10 +355,11 @@ export default function Order() {
                           </h3>
                         </div>
                         <p className="text-xs text-[#6B7280] mt-1">
-                          {order.customerEmail}
+                          {order.customerEmail || "Email not provided"}
                         </p>
                         <p className="text-xs text-[#6B7280] mt-0.5">
-                          {order.customerPhoneNumber}
+                          {order.customerPhoneNumber?.trim() ||
+                            "Phone not provided"}
                         </p>
                       </div>
 
@@ -376,7 +377,7 @@ export default function Order() {
                           <p className="text-sm text-[#111827]">
                             {order.pickupAddress ||
                               order.customerAddress ||
-                              "—"}
+                              "Location not provided"}
                           </p>
                         </div>
                       </div>

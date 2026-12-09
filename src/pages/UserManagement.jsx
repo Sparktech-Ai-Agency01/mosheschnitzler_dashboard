@@ -34,7 +34,8 @@ export default function UserManagement() {
 
   
   const users = data?.data?.users || [];
-  const totalPages = data?.meta?.pagination?.totalPages || 1;
+  const totalPages =
+    data?.data?.pagination?.totalPages || data?.meta?.pagination?.totalPages || 1;
 
   const handleStatusFilter = (status) => {
     setActiveStatus(status);

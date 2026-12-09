@@ -25,14 +25,18 @@ const LoginPage = () => {
       const res = await login({ email: email.trim(), password }).unwrap();
 
       const token = res?.data?.accessToken;
-      // console.log(res?.data?.accessToken)
+      const user = res?.user || res?.data?.user;
+
+      // Only admins may access the dashboard
+      if (!["admin", "super_admin"].includes(String(user?.role || "").toLowerCase())) {
+        toast.error("Access denied. Only admins can log in to the dashboard.");
+        return;
+      }
 
       if (token) {
         const storage = remember ? localStorage : sessionStorage;
         storage.setItem("token", token);
-
-        const user = res?.user || res?.data?.user;
-        if (user) storage.setItem("user", JSON.stringify(user));
+        storage.setItem("user", JSON.stringify(user));
       }
 
       toast.success(res?.message || "Login successful");

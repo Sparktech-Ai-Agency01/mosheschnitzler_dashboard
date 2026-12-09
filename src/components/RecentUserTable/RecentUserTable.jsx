@@ -1,8 +1,29 @@
 import { useState } from "react";
 import { Table, Modal } from "antd";
-import { CheckCircleOutlined, StopOutlined } from "@ant-design/icons";
+import {
+  CheckCircleOutlined,
+  StopOutlined,
+  UserSwitchOutlined,
+} from "@ant-design/icons";
 import { toast } from "react-toastify";
-import { useUpdateUserStatusMutation } from "../../redux/api/profileApi";
+import {
+  useUpdateUserStatusMutation,
+  useUpdateUserRoleMutation,
+} from "../../redux/api/profileApi";
+
+// This account's role is locked and can't be changed from the dashboard
+const SUPER_ADMIN_EMAIL = "admin@gmail.com";
+
+const getCurrentUserId = () => {
+  try {
+    const u = JSON.parse(
+      localStorage.getItem("user") || sessionStorage.getItem("user") || "null",
+    );
+    return u?.id;
+  } catch {
+    return null;
+  }
+};
 
 const DEFAULT_AVATAR =
   "https://ui-avatars.com/api/?background=652D8B&color=fff&name=";
@@ -171,12 +192,68 @@ function StatusModal({ user, onClose }) {
   );
 }
 
+// ---- Role Modal ----
+function RoleModal({ user, onClose }) {
+  const [updateUserRole, { isLoading }] = useUpdateUserRoleMutation();
+
+  const isAdmin = user?.role?.toLowerCase() === "admin";
+  const targetRole = isAdmin ? "User" : "Admin";
+
+  const handleConfirm = async () => {
+    if (user?.userEmail?.toLowerCase() === SUPER_ADMIN_EMAIL) {
+      toast.error("Main admin's role can't be changed.");
+      return;
+    }
+    try {
+      await updateUserRole({ id: user.id, role: targetRole }).unwrap();
+      toast.success(`${user.userName} is now ${targetRole}.`);
+      onClose();
+    } catch (err) {
+      toast.error(err?.data?.message || "Failed to update role.");
+    }
+  };
+
+  return (
+    <Modal open={!!user} onCancel={onClose} footer={null} centered width={400}>
+      <div className="text-center py-4">
+        <div className="w-16 h-16 rounded-full flex items-center justify-center mx-auto mb-4 bg-yellow-100">
+          <UserSwitchOutlined style={{ fontSize: 28, color: "#F7B115" }} />
+        </div>
+        <h3 className="text-lg font-bold text-slate-800 mb-2">
+          {isAdmin ? "Remove Admin Access?" : "Make Admin?"}
+        </h3>
+        <p className="text-gray-500 text-sm mb-6">
+          {isAdmin
+            ? `Are you sure you want to change "${user?.userName}" from Admin to User? They will lose dashboard access.`
+            : `Are you sure you want to make "${user?.userName}" an Admin? They will get full dashboard access.`}
+        </p>
+        <div className="flex gap-3 justify-center">
+          <button
+            onClick={onClose}
+            className="px-6 py-2 rounded-lg bg-gray-100 text-slate-700 font-medium hover:bg-gray-200"
+          >
+            Cancel
+          </button>
+          <button
+            onClick={handleConfirm}
+            disabled={isLoading}
+            className="px-6 py-2 rounded-lg text-white font-medium bg-[#F7B115] hover:opacity-90 disabled:opacity-50"
+          >
+            {isLoading ? "Updating..." : `Yes, make ${targetRole}`}
+          </button>
+        </div>
+      </div>
+    </Modal>
+  );
+}
+
 // ---- Role badge ----
 function RoleBadge({ role }) {
+  const r = role?.toLowerCase();
   const styles =
-    role === "admin"
+    r === "admin" || r === "super_admin"
       ? "bg-purple-100 text-[#F7B115]"
-      : role === "staff"
+      : r === "staff"
         ? "bg-blue-100 text-blue-700"
         : "bg-gray-100 text-gray-500";
 
@@ -184,7 +261,7 @@ function RoleBadge({ role }) {
     <span
       className={`px-3 py-1 rounded-full text-xs font-semibold capitalize ${styles}`}
     >
-      {role || "—"}
+      {role === "Super_Admin" ? "Super Admin" : role || "—"}
     </span>
   );
 }
@@ -192,14 +269,18 @@ function RoleBadge({ role }) {
 // ---- Main Table ----
 const RecentUsersTable = ({ users, isLoading }) => {
   const [selectedUser, setSelectedUser] = useState(null);
-
+  const [roleUser, setRoleUser] = useState(null);
+  const currentUserId = getCurrentUserId();
 
   const columns = [
     {
       title: "#",
       key: "avatar",
       render: (_, record) => (
-        <UserAvatar src={record.profileImage} name={record.name} />
+        <UserAvatar
+          src={record.userPicture || record.profileImage}
+          name={record.userName || record.name}
+        />
       ),
     },
     {
@@ -216,13 +297,23 @@ const RecentUsersTable = ({ users, isLoading }) => {
       title: "Phone Number",
       dataIndex: "userPhoneNumber",
       key: "userPhoneNumber",
-      render: (val) => val || "—",
+      render: (val) =>
+        val?.trim() ? (
+          val
+        ) : (
+          <span className="text-gray-400">Phone not provided</span>
+        ),
     },
     {
       title: "Location",
       dataIndex: "userLocation",
       key: "userLocation",
-      render: (val) => val || "—",
+      render: (val) =>
+        val?.trim() ? (
+          val
+        ) : (
+          <span className="text-gray-400">Location not provided</span>
+        ),
     },
     {
       title: "Joined",
@@ -237,7 +328,12 @@ const RecentUsersTable = ({ users, isLoading }) => {
             })
           : "—",
     },
-    
+    {
+      title: "Role",
+      dataIndex: "role",
+      key: "role",
+      render: (role) => <RoleBadge role={role} />,
+    },
     {
       title: "Status",
       dataIndex: "status",
@@ -261,18 +357,51 @@ const RecentUsersTable = ({ users, isLoading }) => {
     {
       title: "Actions",
       key: "actions",
-      render: (_, record) =>
-        record.status === "active" ? (
-          <StopOutlined
-            onClick={() => setSelectedUser(record)}
-            style={{ color: "red", fontSize: "18px", cursor: "pointer" }}
-          />
-        ) : (
-          <CheckCircleOutlined
-            onClick={() => setSelectedUser(record)}
-            style={{ color: "green", fontSize: "18px", cursor: "pointer" }}
-          />
-        ),
+      render: (_, record) => {
+        const isAdmin = ["admin", "super_admin"].includes(
+          record.role?.toLowerCase(),
+        );
+        const isSuperAdmin =
+          record.userEmail?.toLowerCase() === SUPER_ADMIN_EMAIL ||
+          record.role?.toLowerCase() === "super_admin";
+        const isSelf = record.id === currentUserId;
+        const isLocked = isSelf || isSuperAdmin;
+        return (
+          <div className="flex items-center gap-4">
+            {record.status?.toLowerCase() === "active" ? (
+              <StopOutlined
+                onClick={() => setSelectedUser(record)}
+                style={{ color: "red", fontSize: "18px", cursor: "pointer" }}
+              />
+            ) : (
+              <CheckCircleOutlined
+                onClick={() => setSelectedUser(record)}
+                style={{ color: "green", fontSize: "18px", cursor: "pointer" }}
+              />
+            )}
+            <button
+              disabled={isLocked}
+              title={
+                isSuperAdmin
+                  ? "Main admin's role can't be changed"
+                  : isSelf
+                  ? "You can't change your own role"
+                  : isAdmin
+                    ? "Change to User"
+                    : "Make Admin"
+              }
+              onClick={() => setRoleUser(record)}
+              className={`px-3 py-1 rounded-lg text-xs font-semibold whitespace-nowrap disabled:opacity-40 disabled:cursor-not-allowed ${
+                isAdmin
+                  ? "bg-gray-100 text-slate-700 hover:bg-gray-200"
+                  : "bg-[#F7B115] text-white hover:opacity-90"
+              }`}
+            >
+              {isAdmin ? "Make User" : "Make Admin"}
+            </button>
+          </div>
+        );
+      },
     },
   ];
 
@@ -319,6 +448,7 @@ const RecentUsersTable = ({ users, isLoading }) => {
        rowKey={(record) => record.id}
       />
       <StatusModal user={selectedUser} onClose={() => setSelectedUser(null)} />
+      <RoleModal user={roleUser} onClose={() => setRoleUser(null)} />
     </>
   );
 };

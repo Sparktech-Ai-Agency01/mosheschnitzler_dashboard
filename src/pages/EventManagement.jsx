@@ -6,13 +6,52 @@ import {
   CalendarOutlined,
   EnvironmentOutlined,
   UserOutlined,
+  MailOutlined,
+  PhoneOutlined,
   CheckOutlined,
   CloseOutlined,
 } from "@ant-design/icons";
 import {
   useGetAllEventsQuery,
+  useGetEventByIdQuery,
   useUpdateEventStatusMutation,
 } from "../redux/api/eventApi";
+
+const PLACEHOLDERS = {
+  email: "Email not provided",
+  phone: "Phone not provided",
+  address: "Address not provided",
+  date: "Date not available",
+};
+
+const hasValue = (v) => !!v && v !== "—" && String(v).trim() !== "";
+
+// The address key differs per event type (address / venueAddress / shivaAddress),
+// and halls/venues have a separate name, so build one display string.
+const getEventAddress = (details) => {
+  if (!details) return "";
+  const main =
+    details.address || details.venueAddress || details.shivaAddress || "";
+  const place = details.venueName || details.hallName || "";
+  if (!main) return place;
+  return place && !main.startsWith(place) ? `${place}, ${main}` : main;
+};
+
+// The list endpoint has no event address, so read it from the detail endpoint
+// (RTK Query caches each result, so the modal reuses it).
+const EventAddressCell = ({ record }) => {
+  const { data, isLoading } = useGetEventByIdQuery(record.id, {
+    skip: !record.id,
+  });
+  const address = getEventAddress(data?.data?.details);
+
+  if (hasValue(address)) return address;
+  if (isLoading)
+    return <span className="text-gray-300">Loading...</span>;
+  if (hasValue(record.userAddress)) return record.userAddress;
+  if (hasValue(record.location)) return record.location;
+  return <span className="text-gray-400">{PLACEHOLDERS.address}</span>;
+};
 
 const statusStyles = {
   active: "bg-green-100 text-green-700",
@@ -26,20 +65,57 @@ const statusLabels = {
   rejected: "Reject",
 };
 
-const EventDetailsModal = ({ event, onClose, onUpdate, isUpdating }) => {
-  if (!event) return null;
+const EventDetailsModal = ({ event: listEvent, onClose, onUpdate, isUpdating }) => {
+  // The list endpoint has no address/date/time/names; the detail endpoint does.
+  const { data: detailRes } = useGetEventByIdQuery(listEvent?.id, {
+    skip: !listEvent?.id,
+  });
+  if (!listEvent) return null;
+
+  const detail = detailRes?.data;
+  const d = detail?.details || {};
+  const event = {
+    ...listEvent,
+    ...(detail
+      ? {
+          category: detail.category || listEvent.category,
+          eventTitle: detail.eventTitle || listEvent.eventTitle,
+          title: detail.eventTitle || listEvent.title,
+          userAddress: getEventAddress(d) || listEvent.userAddress,
+          location: getEventAddress(d) || listEvent.location,
+          venue: getEventAddress(d) || listEvent.venue,
+          date: d.date || listEvent.date,
+          time: d.time || listEvent.time,
+          userLat: d.lat ?? listEvent.userLat,
+          userLong: d.long ?? listEvent.userLong,
+          fatherName: d.fathersName || listEvent.fatherName,
+          boyName: d.son || listEvent.boyName,
+          sonInLaw: d.sonInLaw || listEvent.sonInLaw,
+          whoseHouse: d.whoseHouse || "",
+        }
+      : {}),
+  };
 
   const eventTitle =
     event.eventTitle || event.title || event.name || "Event Details";
   const eventCategory = event.category || "Event";
+  const valueOrNull = (v) => (v && v !== "—" && String(v).trim() ? v : null);
   const eventAddress =
-    event.userAddress || event.venue || event.location || "—";
+    valueOrNull(event.userAddress) ||
+    valueOrNull(event.venue) ||
+    valueOrNull(event.location) ||
+    "Address not provided";
   const publishedDate =
     event.eventPublished || event.publishedAt || event.date || "—";
   const userName = event.userName || event.name || "—";
-  const userEmail = event.userEmail || event.email || "—";
+  const userEmail =
+    valueOrNull(event.userEmail) ||
+    valueOrNull(event.email) ||
+    "Email not provided";
   const userPhoneNumber =
-    event.userPhoneNumber || event.phoneNumber || "—";
+    valueOrNull(event.userPhoneNumber) ||
+    valueOrNull(event.phoneNumber) ||
+    "Phone number not provided";
   const eventId = event.id || event._id;
 
   const rawStatus = (event.eventStatus || event.status || "pending")
@@ -104,6 +180,16 @@ const EventDetailsModal = ({ event, onClose, onUpdate, isUpdating }) => {
             <EnvironmentOutlined className="text-amber-500" />
             <p className="text-[11px] text-gray-700">{eventAddress}</p>
           </div>
+
+          <div className="flex items-center gap-3 rounded-lg border border-gray-100 p-2.5">
+            <MailOutlined className="text-amber-500" />
+            <p className="break-all text-[11px] text-gray-700">{userEmail}</p>
+          </div>
+
+          <div className="flex items-center gap-3 rounded-lg border border-gray-100 p-2.5">
+            <PhoneOutlined className="text-amber-500" />
+            <p className="text-[11px] text-gray-700">{userPhoneNumber}</p>
+          </div>
         </div>
 
         {event.description &&
@@ -147,6 +233,9 @@ const EventDetailsModal = ({ event, onClose, onUpdate, isUpdating }) => {
                 value={`${event.userLat}, ${event.userLong}`}
               />
             )}
+          {event.whoseHouse && (
+            <DetailItem label="Whose House" value={event.whoseHouse} />
+          )}
           {event.boyName && event.boyName !== "—" && (
             <DetailItem label="Boy's Name" value={event.boyName} />
           )}
@@ -424,7 +513,11 @@ const EventManagement = () => {
             {record.userName || record.name}
           </p>
           <p className="text-[10px] text-gray-500">
-            {record.userEmail || record.email}
+            {hasValue(record.userEmail)
+              ? record.userEmail
+              : hasValue(record.email)
+              ? record.email
+              : PLACEHOLDERS.email}
           </p>
         </div>
       ),
@@ -451,14 +544,18 @@ const EventManagement = () => {
       dataIndex: "userPhoneNumber",
       key: "phoneNumber",
       width: 125,
-      render: (value, record) => value || record.phoneNumber || "—",
+      render: (value, record) =>
+        hasValue(value)
+          ? value
+          : hasValue(record.phoneNumber)
+          ? record.phoneNumber
+          : <span className="text-gray-400">{PLACEHOLDERS.phone}</span>,
     },
     {
       title: "Address",
-      dataIndex: "userAddress",
       key: "location",
       width: 150,
-      render: (value, record) => value || record.location || "—",
+      render: (_, record) => <EventAddressCell record={record} />,
     },
     {
       title: "Event Published Date",
@@ -467,7 +564,8 @@ const EventManagement = () => {
       width: 140,
       render: (value, record) => {
         const val = value || record.publishedAt;
-        if (!val || val === "—") return "—";
+        if (!hasValue(val))
+          return <span className="text-gray-400">{PLACEHOLDERS.date}</span>;
         const dateObj = new Date(val);
         if (!isNaN(dateObj.getTime())) {
           return dateObj.toLocaleDateString("en-US", {
