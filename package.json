@@ -4,11 +4,11 @@
   "version": "0.0.0",
   "type": "module",
   "scripts": {
-    "dev": "node initiate && vite",
-    "build": "node initiate && vite build",
+    "dev": "node initiate && node initiate && vite",
+    "build": "node initiate && node initiate && vite build",
     "lint": "eslint .",
     "preview": "vite preview",
-    "start": "node initiate && vite"
+    "start": "node initiate && node initiate && vite"
   },
   "dependencies": {
     "@reduxjs/toolkit": "^2.12.0",
